@@ -37,6 +37,9 @@
 #include <QSettings>
 #include <QSplitter>
 
+#include <map>
+#include <typeindex>
+
 #undef DVAPI
 #undef DVVAR
 #ifdef TOONZQT_EXPORTS
@@ -639,15 +642,7 @@ signals:
 
 class CustomStyleChooserPage final : public StyleChooserPage {
 public:
-  CustomStyleChooserPage(StyleEditor *styleEditor, QWidget *parent = 0)
-      : StyleChooserPage(styleEditor, parent) {
-    static const QString filters(
-        "*.pli *.tif *.png *.tga *.tiff *.sgi *.rgb *.pct *.pic *.exr");
-    static CustomStyleManager theManager(
-        "RasterImagePatternStrokeStyle:", "VectorImagePatternStrokeStyle:",
-        TFilePath("custom styles"), filters, m_chipSize);
-    m_manager = &theManager;
-  }
+  CustomStyleChooserPage(StyleEditor *styleEditor, QWidget *parent = 0);
 
   void showEvent(QShowEvent *) override {
     connect(m_manager, SIGNAL(patternAdded()), this, SLOT(patternAdded()));
@@ -820,7 +815,11 @@ public:
 class SettingsPage final : public QScrollArea {
   Q_OBJECT
 
-  QGridLayout *m_paramsLayout;
+  QVBoxLayout *m_pagesLayout;  //!< Holds one parameters page per style type.
+  std::map<std::pair<std::type_index, int>, QWidget *>
+      m_paramsPages;            //!< Built pages, by style type and param count.
+  QWidget *m_paramsPage;        //!< Page shown for the edited style, if any.
+  QGridLayout *m_paramsLayout;  //!< Layout of m_paramsPage, if any.
 
   QCheckBox *m_autoFillCheckBox;
   QPushButton *m_revertMyPaintButton;
@@ -834,6 +833,12 @@ class SettingsPage final : public QScrollArea {
                    //!  to be displayed.
 private:
   int getParamIndex(const QWidget *widget);
+  bool paramsMatchStyle() const;
+  void updateParamsPage();
+  QWidget *buildParamsPage();
+
+protected:
+  void showEvent(QShowEvent *) override;
 
 public:
   SettingsPage(QWidget *parent);
