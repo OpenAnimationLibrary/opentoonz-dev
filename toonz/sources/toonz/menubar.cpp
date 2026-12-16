@@ -399,7 +399,19 @@ QMenuBar *StackedMenuBar::loadMenuBar(const TFilePath &fp) {
             // Older Windows profiles keep private menu XML files. Add the new
             // built-in command without replacing the user's customized menu.
             if (title == QStringLiteral("Help")) ensureHelpActions(menu);
-            if (title == QStringLiteral("File")) ensureAnimatedSvgAction(menu);
+            if (title == QStringLiteral("File")) {
+              ensureAnimatedSvgAction(menu);
+              QAction *zip =
+                  CommandManager::instance()->getAction(MI_ImportSceneZip);
+              if (zip && !menuContainsAction(menu, zip)) {
+                for (QAction *item : menu->actions()) {
+                  if (item->menu() && item->menu()->title() == tr("Import")) {
+                    item->menu()->addAction(zip);
+                    break;
+                  }
+                }
+              }
+            }
             if (title == QStringLiteral("Windows"))
               ensureAlignmentPanelAction(menu);
             menuBar->addMenu(menu);
@@ -1305,6 +1317,7 @@ QMenuBar *StackedMenuBar::createFullMenuBar() {
   {
     addMenuItem(importMenu, MI_ImportMagpieFile);
     addMenuItem(importMenu, MI_ImportOCA);
+    addMenuItem(importMenu, MI_ImportSceneZip);
   }
   QMenu *exportMenu = fileMenu->addMenu(tr("Export"));
   {
