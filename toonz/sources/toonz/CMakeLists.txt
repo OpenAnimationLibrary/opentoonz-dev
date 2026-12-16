@@ -68,6 +68,7 @@ set(MOC_HEADERS
     meshifypopup.h
     messagepanel.h
     ocaio.h
+    scenezip.h
     onionskinmaskgui.h
     outputsettingspopup.h
     overwritepopup.h
@@ -395,6 +396,7 @@ set(SOURCES
     xdtsio.cpp
     sxfio.cpp
     ocaio.cpp
+    importscenezip.cpp
     exportpdf.cpp
     importpdf.cpp
     importpdf.h

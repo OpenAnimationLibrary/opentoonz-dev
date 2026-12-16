@@ -37,6 +37,7 @@ class SimpleZipWriter {
     data.append(char((value >> 24) & 0xff));
   }
 
+public:
   static quint32 updateCrc32(quint32 crc, const QByteArray &data) {
     crc = ~crc;
     for (unsigned char byte : data) {
@@ -47,6 +48,7 @@ class SimpleZipWriter {
     return ~crc;
   }
 
+private:
   bool writeBytes(const QByteArray &data) {
     if (m_output.write(data) != data.size()) {
       m_error = m_output.errorString();
