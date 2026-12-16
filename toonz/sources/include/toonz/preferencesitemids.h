@@ -10,6 +10,7 @@ enum PreferencesItemId {
   taskchunksize,
   sceneNumberingEnabled,
   watchFileSystemEnabled,
+  fileBrowserFolderDoubleClick,
   projectRoot,
   customProjectRoot,
   pathAliasPriority,
@@ -29,6 +30,7 @@ enum PreferencesItemId {
   functionEditorToggle,
   moveCurrentFrameByClickCellArea,
   actualPixelViewOnSceneEditingMode,
+  syncSceneAndLevelView,
   showRasterImagesDarkenBlendedInViewer,
   iconSize,
   viewShrink,
@@ -47,6 +49,7 @@ enum PreferencesItemId {
   restoreViewerViewFromLastSession,
   togglePanelWithShortcut,
   RestoreStyleEditorTab,
+  splashImagePath,
 
   //----------
   // Visualization
@@ -201,6 +204,7 @@ enum PreferencesItemId {
   //----------
   // Colors
   viewerBGColor,
+  tableColor,
   previewBGColor,
   levelEditorBoxColor,
   chessboardColor1,

@@ -387,6 +387,8 @@ void Preferences::definePreferenceItems() {
          false);
   define(watchFileSystemEnabled, "watchFileSystemEnabled", QMetaType::Bool,
          true);
+  define(fileBrowserFolderDoubleClick, "fileBrowserFolderDoubleClick",
+         QMetaType::Bool, false);
   define(projectRoot, "projectRoot", QMetaType::Int, 0x08);
   define(customProjectRoot, "customProjectRoot", QMetaType::QString, "");
   define(pathAliasPriority, "pathAliasPriority", QMetaType::Int,
@@ -408,6 +410,7 @@ void Preferences::definePreferenceItems() {
   define(additionalStyleSheet, "additionalStyleSheet", QMetaType::QString,
          defaultAditionalSheet);
   define(iconTheme, "iconTheme", QMetaType::Bool, false);
+  define(splashImagePath, "splashImagePath", QMetaType::QString, "");
   define(pixelsOnly, "pixelsOnly", QMetaType::Bool, false);
   define(oldUnits, "oldUnits", QMetaType::QString, "mm");
   define(oldCameraUnits, "oldCameraUnits", QMetaType::QString, "inch");
@@ -420,6 +423,7 @@ void Preferences::definePreferenceItems() {
          QMetaType::Bool, true);
   define(actualPixelViewOnSceneEditingMode, "actualPixelViewOnSceneEditingMode",
          QMetaType::Bool, false);
+  define(syncSceneAndLevelView, "syncSceneAndLevelView", QMetaType::Bool, true);
   define(showRasterImagesDarkenBlendedInViewer,
          "showRasterImagesDarkenBlendedInViewer", QMetaType::Bool, false);
   define(iconSize, "iconSize", QMetaType::QSize, QSize(80, 45), QSize(10, 10),
@@ -690,6 +694,7 @@ void Preferences::definePreferenceItems() {
   // Colors
   define(viewerBGColor, "viewerBGColor", QMetaType::QColor,
          QColor(128, 128, 128));
+  define(tableColor, "tableColor", QMetaType::QColor, QColor(153, 166, 179));
   define(previewBGColor, "previewBGColor", QMetaType::QColor,
          QColor(64, 64, 64));
   define(levelEditorBoxColor, "levelEditorBoxColor", QMetaType::QColor,
