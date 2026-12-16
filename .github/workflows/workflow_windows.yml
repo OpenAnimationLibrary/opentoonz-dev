@@ -100,13 +100,14 @@ jobs:
 
   Windows:
     needs: [RecorderEncoder, Branding]
-    runs-on: windows-2025
+    # Keep optimized Windows artifacts on the drawing-tested v142 configuration.
+    runs-on: windows-2022
     env:
       # QT related variable
       QT_PATH: ${{ github.workspace }}\thirdparty\qt\5.15.2_wintab\msvc2019_64  # Path to custom Qt
 
       # Visual Studio related variables
-      MSVCVERSION: "Visual Studio 18 2026"  # Visual Studio version
+      MSVCVERSION: "Visual Studio 17 2022"  # Visual Studio version
       
       # Boost-related variables      
       BOOST_TOOLSET: "14.3"                 # Boost MSVC Toolset version
@@ -214,6 +215,17 @@ jobs:
           Get-ChildItem recorder-tests/recorder-*.txt | ForEach-Object { Get-Content $_.FullName }
           if ($recorderTestExit) { throw 'Recorder tests failed' }
 
+      - name: Test splash artwork preferences and fallbacks
+        shell: pwsh
+        run: |
+          cmake -S toonz/sources/toonz/tests -B splash-tests -G "$env:MSVCVERSION" -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_PATH"
+          if ($LASTEXITCODE) { throw 'Splash test configure failed' }
+          cmake --build splash-tests --config Release --parallel 2
+          if ($LASTEXITCODE) { throw 'Splash test build failed' }
+          $env:PATH = "$env:QT_PATH\bin;$env:PATH"
+          ctest --test-dir splash-tests -C Release --output-on-failure
+          if ($LASTEXITCODE) { throw 'Splash tests failed' }
+
       # CMake configuration step
       - name: CMake configuration
         run: |
@@ -228,7 +240,7 @@ jobs:
           mkdir build
           cd build
 
-          cmake ..\sources -G "%MSVCVERSION%" -Ax64 -DQT_PATH="%QT_PATH%" -DBOOST_ROOT="%BOOST_ROOT%" -DOpenCV_DIR="%OpenCV_DIR%" -DWITH_WINTAB=Y -DBUILD_EXR_TESTS=ON -DBUILD_EXR_AOV_FX_TESTS=ON -DBUILD_LUT3D_TESTS=ON -DBUILD_GLB_FX_TESTS=ON
+          cmake ..\sources -G "%MSVCVERSION%" -T v142 -Ax64 -DQT_PATH="%QT_PATH%" -DBOOST_ROOT="%BOOST_ROOT%" -DOpenCV_DIR="%OpenCV_DIR%" -DWITH_WINTAB=Y -DBUILD_EXR_TESTS=ON -DBUILD_EXR_AOV_FX_TESTS=ON -DBUILD_LUT3D_TESTS=ON -DBUILD_GLB_FX_TESTS=ON
         shell: cmd
 
       - name: Build and test OpenEXR image I/O and level source

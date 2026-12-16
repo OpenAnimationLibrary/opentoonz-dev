@@ -1106,8 +1106,12 @@ QWidget* PreferencesPopup::createUI(PreferencesItemId id,
               &PreferencesPopup::onChange);
       widget = combo;
     } else {  // create FileField
-      DVGui::FileField* field =
-          new DVGui::FileField(this, item.value.toString());
+      DVGui::FileField* field = new DVGui::FileField(
+          this, item.value.toString(), false, false, id != splashImagePath);
+      if (id == splashImagePath) {
+        field->setFileMode(QFileDialog::ExistingFile);
+        field->setFilters(QStringList() << "png");
+      }
       connect(field, &FileField::pathChanged, this,
               &PreferencesPopup::onChange);
       widget = field;
@@ -1281,6 +1285,8 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
       {sceneNumberingEnabled, tr("Add Info water mark in Rendered Frames")},
       {watchFileSystemEnabled,
        tr("Watch File System and Update File Browser Automatically")},
+      {fileBrowserFolderDoubleClick,
+       tr("Open Folders in File Browser with Double-Click")},
       //{ projectRoot,               tr("") },
       {customProjectRoot, tr("Custom Project Path(s):")},
       {pathAliasPriority, tr("Path Alias Priority:")},
@@ -1300,6 +1306,7 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
           "Area")},
       {actualPixelViewOnSceneEditingMode,
        tr("Enable Actual Pixel View on Scene Editing Mode")},
+      {syncSceneAndLevelView, tr("Sync Scene and Level View (Zoom / Pan)")},
       {showRasterImagesDarkenBlendedInViewer,
        tr("Show Raster Images Darken Blended")},
       {iconSize, tr("Level Strip Thumbnail Size*:")},
@@ -1322,6 +1329,7 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
       {restoreViewerViewFromLastSession,
        tr("Restore Viewer Zoom and Pan from Last Session")},
       {RestoreStyleEditorTab, tr("Remember Style Editor Tab")},
+      {splashImagePath, tr("Splash Screen Image*:")},
 
       // Visualization
       {show0ThickLines, tr("Show Lines with Thickness 0")},
@@ -1491,6 +1499,7 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
 
       // Colors
       {viewerBGColor, tr("Viewer BG Color:")},
+      {tableColor, tr("Table Color:")},
       {previewBGColor, tr("Preview BG Color:")},
       {levelEditorBoxColor, tr("Level Editor Box Color:")},
       {chessboardColor1, tr("Chessboard Color 1:")},
@@ -1776,6 +1785,16 @@ PreferencesPopup::PreferencesPopup()
             QSignalBlocker blocker(saveboxCheck);
             saveboxCheck->setChecked(enabled);
           });
+  connect(TApp::instance()->getCurrentScene(), &TSceneHandle::preferenceChanged,
+          this, [this](const QString& prefName) {
+            if (prefName != "SyncSceneAndLevelView") return;
+            CheckBox* syncViewCheck = getUI<CheckBox*>(syncSceneAndLevelView);
+            if (!syncViewCheck) return;
+            bool enabled = m_pref->isSyncSceneAndLevelViewEnabled();
+            if (syncViewCheck->isChecked() == enabled) return;
+            QSignalBlocker blocker(syncViewCheck);
+            syncViewCheck->setChecked(enabled);
+          });
 }
 
 //-----------------------------------------------------------------------------
@@ -1805,6 +1824,7 @@ QWidget* PreferencesPopup::createGeneralPage() {
   insertUI(undoMemorySize, lay);
   insertUI(rasterOptimizedMemory, lay);
   insertUI(watchFileSystemEnabled, lay);
+  insertUI(fileBrowserFolderDoubleClick, lay);
   insertUI(lazyLoadRooms, lay);
 
   QGridLayout* projectRootLay =
@@ -1953,6 +1973,26 @@ QWidget* PreferencesPopup::createInterfacePage() {
   insertUI(showRoomBindButtons, lay);
   insertUI(togglePanelWithShortcut, lay);
   insertUI(RestoreStyleEditorTab, lay);
+  // Keep the path and reset action on one row without widening the page.
+  row = lay->rowCount();
+  lay->addWidget(new QLabel(getUIString(splashImagePath), this), row, 0,
+                 Qt::AlignRight | Qt::AlignVCenter);
+  QHBoxLayout* splashLayout = new QHBoxLayout();
+  FileField* splashField = qobject_cast<FileField*>(createUI(splashImagePath));
+  splashField->setToolTip(
+      tr("Choose a PNG for the splash artwork and Help > About. "
+         "Leave blank to use splash.png in the stuff folder. "
+         "The SVG layout and build information are retained. "
+         "Reopen About to preview changes immediately; "
+         "the startup splash changes on the next launch."));
+  QPushButton* resetSplash = new QPushButton(tr("Use Default"), this);
+  splashLayout->addWidget(splashField, 1);
+  splashLayout->addWidget(resetSplash);
+  lay->addLayout(splashLayout, row, 1, 1, 2);
+  connect(resetSplash, &QPushButton::clicked, this, [this, splashField]() {
+    splashField->setPath(QString());
+    m_pref->setValue(splashImagePath, QString());
+  });
   insertUI(customHelpLink, lay);
   getUI<FileField*>(customHelpLink)
       ->setToolTip(
@@ -2386,12 +2426,11 @@ QWidget* PreferencesPopup::createXsheetPage() {
     insertUI(parentColorsInXsheetColumn, xshColHeaderLay);
     insertUI(currentColumnColor, xshColHeaderLay);
 
-    // The header outline control shares the existing column text color row.
     xshColHeaderLay->addLayout(
         createOutlineControls(customCurrentColumnOutlineColorEnabled,
                               currentColumnOutlineColor,
                               tr("Current Header Outline:")),
-        xshColHeaderLay->rowCount() - 1, 2);
+        xshColHeaderLay->rowCount(), 0, 1, 3);
   }
   QGridLayout* xshCellAreaLay = insertGroupBox(tr("Xsheet Cell Area"), lay);
   {
@@ -2487,6 +2526,7 @@ QWidget* PreferencesPopup::createPreviewPage() {
     insertUI(viewerZoomCenter, viewerLay, getComboItemList(viewerZoomCenter));
     insertUI(ignoreAlphaonColumn1Enabled, viewerLay);
     insertUI(actualPixelViewOnSceneEditingMode, viewerLay);
+    insertUI(syncSceneAndLevelView, viewerLay);
     insertUI(showRasterImagesDarkenBlendedInViewer, viewerLay);
     insertUI(viewerIndicatorEnabled, viewerLay);
     insertUI(restoreViewerViewFromLastSession, viewerLay);
@@ -2523,8 +2563,17 @@ QWidget* PreferencesPopup::createPreviewPage() {
 
   m_onEditedFuncMap.insert(blanksCount, &PreferencesPopup::onBlankCountChanged);
   m_onEditedFuncMap.insert(blankColor, &PreferencesPopup::onBlankColorChanged);
+  m_onEditedFuncMap.insert(syncSceneAndLevelView,
+                           &PreferencesPopup::onSyncSceneAndLevelViewChanged);
 
   return widget;
+}
+
+//-----------------------------------------------------------------------------
+
+void PreferencesPopup::onSyncSceneAndLevelViewChanged() {
+  TApp::instance()->getCurrentScene()->notifyPreferenceChanged(
+      "SyncSceneAndLevelView");
 }
 
 //-----------------------------------------------------------------------------
@@ -2576,6 +2625,7 @@ QWidget* PreferencesPopup::createColorsPage() {
   setupLayout(lay);
 
   insertUI(viewerBGColor, lay);
+  insertUI(tableColor, lay);
   insertUI(previewBGColor, lay);
   insertUI(levelEditorBoxColor, lay);
   insertUI(chessboardColor1, lay);
@@ -2599,6 +2649,7 @@ QWidget* PreferencesPopup::createColorsPage() {
 
   m_onEditedFuncMap.insert(viewerBGColor,
                            &PreferencesPopup::notifySceneChanged);
+  m_onEditedFuncMap.insert(tableColor, &PreferencesPopup::notifySceneChanged);
   m_onEditedFuncMap.insert(previewBGColor,
                            &PreferencesPopup::notifySceneChanged);
   m_onEditedFuncMap.insert(levelEditorBoxColor,
@@ -2867,6 +2918,9 @@ void PreferencesPopup::onChange() {
     return;
 
   if (m_onEditedFuncMap.contains(id)) (this->*m_onEditedFuncMap[id])();
+  if (id == DefLevelType || id == EnableAutocreation)
+    TApp::instance()->getCurrentScene()->notifyPreferenceChanged(
+        id == DefLevelType ? "DefLevelType" : "EnableAutocreation");
 }
 
 //-----------------------------------------------------------------------------
