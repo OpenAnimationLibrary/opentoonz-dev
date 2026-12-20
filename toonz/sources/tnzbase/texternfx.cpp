@@ -11,8 +11,73 @@
 //#include "tparamcontainer.h"
 #include "tfxparam.h"
 #include "tstream.h"
+#include "trop.h"
+
+#include <QProcess>
+#include <cctype>
+#include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
+
+// Split the template before substituting paths so each path remains literal.
+// Support Qt versions before 5.15 and retain explicit empty arguments.
+std::vector<std::string> splitArguments(const std::string &line) {
+  std::vector<std::string> result;
+  std::string word;
+  bool quoted = false, started = false;
+  for (size_t i = 0; i < line.size(); ++i) {
+    if (line[i] == '"') {
+      if (line.compare(i, 3, "\"\"\"") == 0) {
+        word += '"';
+        i += 2;
+      } else {
+        quoted = !quoted;
+      }
+      started = true;
+    } else if (!quoted && std::isspace(static_cast<unsigned char>(line[i]))) {
+      if (started) result.push_back(word);
+      word.clear();
+      started = false;
+    } else {
+      word += line[i];
+      started = true;
+    }
+  }
+  if (quoted) throw TException("External FX: unmatched quote");
+  if (started) result.push_back(word);
+  return result;
+}
+
+struct TemporaryFiles {
+  std::map<std::string, TFilePath> paths;
+  ~TemporaryFiles() {
+    for (const auto &entry : paths) {
+      try {
+        if (TFileStatus(entry.second).doesExist())
+          TSystem::deleteFile(entry.second);
+      } catch (...) {
+        // Cleanup must not mask a render error.
+      }
+    }
+  }
+};
+
+void runExternalProgram(const TFilePath &path, const QStringList &arguments) {
+  QProcess process;
+  process.setStandardInputFile(QProcess::nullDevice());
+  process.setStandardOutputFile(QProcess::nullDevice());
+  process.setStandardErrorFile(QProcess::nullDevice());
+  process.start(QString::fromStdWString(path.getWideString()), arguments);
+  if (!process.waitForStarted())
+    throw TException("External FX: could not start program");
+  if (!process.waitForFinished(-1) ||
+      process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+    throw TException("External FX: program failed");
+}
+
 
 TFilePath getExternFxPath() {
   return TSystem::getBinDir() + "plugins" + "externFxs";
@@ -250,9 +315,8 @@ void TExternalProgramFx::doCompute(TTile &tile, double frame,
                      "an absolute executable path in plugins/externFxs");
   TRaster32P ras = tile.getRaster();
   if (!ras) return;
-  std::string args           = m_args;
-  std::string executablePath = ::to_string(m_executablePath);
-  std::map<std::string, TFilePath> tmpFiles;  // portname --> file
+  TemporaryFiles files;
+  auto &tmpFiles = files.paths;
   TFilePath outputTmpFile;
 
   std::map<std::string, Port>::const_iterator portIt;
@@ -272,129 +336,62 @@ void TExternalProgramFx::doCompute(TTile &tile, double frame,
     }
   }
 
-  // args e' della forma "$src $ctrl -o $out -v $value"
-  // sostituisco le variabili
-  int i = 0;
-  for (;;) {
-    i = args.find('$', i);
-    if (i == (int)std::string::npos) break;
-    int j   = i + 1;
-    int len = args.length();
-    while (j < len && isalnum(args[j])) j++;
-    // un '$' non seguito da caratteri alfanumerici va ignorato
-    if (j == i + 1) {
-      // la sequenza '$$' diventa '$'
-      if (j < len && args[j] == '$') args.replace(i, 2, "$");
-      i++;
-      continue;
-    }
-    // ho trovato una variabile
-    int m            = j - i - 1;
-    std::string name = args.substr(i + 1, m);
-    // calcolo il valore.
-    std::string value;
+  if (outputTmpFile == TFilePath())
+    throw TException("External FX: missing output port");
 
-    std::map<std::string, TFilePath>::const_iterator it;
-    it = tmpFiles.find(name);
-    if (it != tmpFiles.end()) {
-      // e' una porta. il valore e' il nome del
-      // file temporaneo
-      value = "\"" + ::to_string(it->second.getWideString()) + "\"";
-    } else {
-      // e' un parametro
-      // se il nome non viene riconosciuto sostituisco la stringa nulla
-      TDoubleParamP param = TParamP(getParams()->getParam(name));
-      if (param) value    = std::to_string(param->getValue(frame));
-    }
-
-    args.replace(i, m + 1, value);
-  }
-  args = " " + args;  // aggiungo uno spazio per sicurezza
-  // ofstream os("C:\\temp\\butta.txt");
-  // os << args << endl;
-
-  // bisognerebbe calcolare le immagini dalla/e porta/e di input
-  // scrivere il/i valore/i nei files temporanei/o
-  // chiamare "m_executablePath args"
-  // e leggere l'immagine scritta in outputTmpFile
-  // poi cancellare tutto
-  std::string expandedargs;
-  char buffer[1024];
+  std::string command = m_args;
 #ifdef _WIN32
-  ExpandEnvironmentStrings(args.c_str(), buffer, 1024);
-
-  STARTUPINFO si;
-  PROCESS_INFORMATION pinfo;
-
-  GetStartupInfo(&si);
-
-  BOOL ret = CreateProcess(
-      (char *)executablePath.c_str(),           // name of executable module
-      buffer,                                   // command line string
-      NULL,                                     // SD
-      NULL,                                     // SD
-      TRUE,                                     // handle inheritance option
-      CREATE_NO_WINDOW, /*CREATE_NEW_CONSOLE*/  // creation flags
-      NULL,                                     // new environment block
-      NULL,                                     // current directory name
-      &si,                                      // startup information
-      &pinfo                                    // process information
-      );
-
-  if (!ret) DWORD err = GetLastError();
-
-  // aspetta che il processo termini
-  WaitForSingleObject(pinfo.hProcess, INFINITE);
-
-  DWORD exitCode;
-  ret = GetExitCodeProcess(pinfo.hProcess,  // handle to the process
-                           &exitCode);      // termination status
-
-#else
-  std::string cmdline = executablePath + buffer;
-  //    int exitCode =
-  system(cmdline.c_str());
+  const auto source = QString::fromStdString(command).toStdWString();
+  DWORD size = ExpandEnvironmentStringsW(source.c_str(), nullptr, 0);
+  if (!size) throw TException("External FX: environment expansion failed");
+  std::vector<wchar_t> expanded(size);
+  DWORD count = ExpandEnvironmentStringsW(source.c_str(), expanded.data(), size);
+  if (!count || count > size)
+    throw TException("External FX: environment expansion failed");
+  command = QString::fromWCharArray(expanded.data()).toStdString();
 #endif
-  /*
-string name = m_executablePath.getName();
-TPixel32 color;
-if(name == "saturate") color = TPixel32::Magenta;
-else if(name == "over") color = TPixel32::Green;
-else color = TPixel32::Red;
-for(int iy=0;iy<ras->getLy();iy++)
-{
-TPixel32 *pix = ras->pixels(iy);
-TPixel32 *endPix = pix + ras->getLx();
-double x = tile.m_pos.x;
-double y = tile.m_pos.y + iy;
-while(pix<endPix)
- {
-  if(x*x+y*y<900) *pix = color;
-  else *pix = TPixel32(0,0,0,0);
-  ++pix;
-  x+=1.0;
- }
-}
-*/
 
-  try {
-    TRasterP ras = tile.getRaster();
-    TImageReader::load(outputTmpFile, ras);
-  } catch (...) {
-  }
-
-  // butto i file temporanei creati
-  std::map<std::string, TFilePath>::const_iterator fileIt;
-  for (fileIt = tmpFiles.begin(); fileIt != tmpFiles.end(); ++fileIt) {
-    if (TFileStatus(fileIt->second).doesExist() == true) try {
-        TSystem::deleteFile(fileIt->second);
-      } catch (...) {
+  QStringList arguments;
+  for (auto &arg : splitArguments(command)) {
+    size_t i = 0;
+    while ((i = arg.find('$', i)) != std::string::npos) {
+      size_t end = i + 1;
+      while (end < arg.size() &&
+             std::isalnum(static_cast<unsigned char>(arg[end])))
+        ++end;
+      if (end == i + 1) {
+        if (end < arg.size() && arg[end] == '$') arg.erase(i, 1);
+        ++i;
+        continue;
       }
-  }
-  if (TFileStatus(outputTmpFile).doesExist() == true) try {
-      TSystem::deleteFile(outputTmpFile);
-    } catch (...) {
+
+      const auto name = arg.substr(i + 1, end - i - 1);
+      std::string value;
+      auto it = tmpFiles.find(name);
+      if (it != tmpFiles.end()) {
+        value = QString::fromStdWString(it->second.getWideString()).toStdString();
+      } else {
+        TDoubleParamP param = TParamP(getParams()->getParam(name));
+        if (param) value = std::to_string(param->getValue(frame));
+      }
+      arg.replace(i, end - i, value);
+      i += value.size();
     }
+    arguments.append(QString::fromStdString(arg));
+  }
+
+  runExternalProgram(m_executablePath, arguments);
+  // load() replaces its raster argument. Copy the result into the actual tile.
+  TRasterP output;
+  if (!TImageReader::load(outputTmpFile, output) || !output)
+    throw TException("External FX: could not read output image");
+  if (output->getLx() != ras->getLx() || output->getLy() != ras->getLy())
+    throw TException("External FX: output size does not match render tile");
+  TRaster32P rgba = output;
+  if (rgba)
+    ras->copy(rgba);
+  else
+    TRop::convert(ras, output);
 }
 
 //------------------------------------------------------------------
