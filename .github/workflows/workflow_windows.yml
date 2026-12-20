@@ -344,8 +344,15 @@ jobs:
           }
           $magick = (Get-Command magick.exe -CommandType Application).Source
           cd toonz/build/Opentoonz
-          ./external_fx_test.exe $magick
+          ./external_fx_test.exe $magick --install
           if ($LASTEXITCODE) { throw "External FX test failed ($LASTEXITCODE)" }
+          $menu = 'portablestuff/profiles/layouts/fxs/fxs.lst'
+          if (!(Select-String -Path $menu -SimpleMatch '_ext_ImageMagickNegate' -Quiet)) {
+            throw 'Missing portable menu entry'
+          }
+          # Do not ship the runner's executable path or pre-authorize any effect.
+          Move-Item "$menu.before-negate" $menu -Force
+          Remove-Item plugins/externFxs/ImageMagickNegate.xml
 
       - name: Test 3D LUT Bake
         shell: cmd
