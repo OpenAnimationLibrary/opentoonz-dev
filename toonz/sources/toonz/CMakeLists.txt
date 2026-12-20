@@ -791,3 +791,10 @@ elseif(BUILD_ENV_UNIXLIKE AND NOT BUILD_TARGET_WIN)
     )
 
 endif()
+
+# Scoped to the OT-Dev Windows integration package.
+if(BUILD_ENV_MSVC)
+    add_executable(external_fx_test external_fx_test.cpp)
+    target_link_libraries(external_fx_test PRIVATE Qt5::Core Qt5::Gui Qt5::Widgets
+        tnzcore tnzbase tnzext image toonzlib)
+endif()
