@@ -10,6 +10,7 @@
 //#include "tparamcontainer.h"
 #include "tfxparam.h"
 #include "tstream.h"
+#include "trop.h"
 
 #include <QProcess>
 #include <cctype>
@@ -329,9 +330,17 @@ void TExternalProgramFx::doCompute(TTile &tile, double frame,
   }
 
   runExternalProgram(m_executablePath, arguments);
-  TRasterP output = tile.getRaster();
-  if (!TImageReader::load(outputTmpFile, output))
+  // load() replaces its raster argument. Copy the result into the actual tile.
+  TRasterP output;
+  if (!TImageReader::load(outputTmpFile, output) || !output)
     throw TException("External FX: could not read output image");
+  if (output->getLx() != ras->getLx() || output->getLy() != ras->getLy())
+    throw TException("External FX: output size does not match render tile");
+  TRaster32P rgba = output;
+  if (rgba)
+    ras->copy(rgba);
+  else
+    TRop::convert(ras, output);
 }
 
 //------------------------------------------------------------------
