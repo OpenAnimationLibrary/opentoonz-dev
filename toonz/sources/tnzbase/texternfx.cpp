@@ -19,10 +19,12 @@ TFilePath getExternFxPath() {
 }
 
 bool validDefinitionName(const std::string &name) {
-  return !name.empty() && name != "." && name != ".." &&
-         name.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
-                                "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                                "0123456789_-. ") == std::string::npos;
+  // Keep localized filenames intact. Require one component and verify the
+  // resolved XML directory separately before opening the definition.
+  if (name.empty() || name == "." || name == "..") return false;
+  for (unsigned char c : name)
+    if (c < 32 || c == '/' || c == '\\' || c == ':') return false;
+  return true;
 }
 }
 
