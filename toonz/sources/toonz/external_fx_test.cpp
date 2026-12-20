@@ -1,5 +1,6 @@
 // OT-Dev only. Run from a writable portable package with a trusted magick.exe.
 #include "texternfx.h"
+#include "texception.h"
 #include "tiio_std.h"
 #include "tnzimage.h"
 #include "tstream.h"
@@ -113,7 +114,7 @@ int main(int argc, char **argv) {
     TThread::init();
     return run(args.at(1), args.size() == 3);
   } catch (const TException &e) {
-    std::fprintf(stderr, "External FX: %s\n", e.getMessage().c_str());
+    std::fprintf(stderr, "External FX: %s\n", ::to_string(e.getMessage()).c_str());
   } catch (...) {
     std::fputs("Unexpected External FX exception\n", stderr);
   }
