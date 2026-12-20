@@ -48,6 +48,9 @@ class DVAPI TExternalProgramFx final : public TExternFx {
   TFilePath m_executablePath;
   std::string m_args;
   std::string m_externFxName;
+  // Runtime only. Scene data must never grant permission by itself.
+  bool m_authorized = false;
+  bool matchesLocalDefinition() const;
 
 public:
   TExternalProgramFx(std::string name);
@@ -69,6 +72,7 @@ public:
   void setExecutable(TFilePath fp, std::string args) {
     m_executablePath = fp;
     m_args           = args;
+    m_authorized     = true;
   }
 
   void addPort(std::string portName, std::string ext, bool isInput);
