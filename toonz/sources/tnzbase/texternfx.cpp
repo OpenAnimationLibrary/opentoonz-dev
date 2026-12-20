@@ -1,6 +1,7 @@
 
 
 #include "texternfx.h"
+#include <QFileInfo>
 #include "tsystem.h"
 #include "tdoubleparam.h"
 #include "timage_io.h"
@@ -15,6 +16,15 @@ namespace {
 
 TFilePath getExternFxPath() {
   return TSystem::getBinDir() + "plugins" + "externFxs";
+}
+
+bool validDefinitionName(const std::string &name) {
+  // Keep localized filenames intact. Require one component and verify the
+  // resolved XML directory separately before opening the definition.
+  if (name.empty() || name == "." || name == "..") return false;
+  for (unsigned char c : name)
+    if (c < 32 || c == '/' || c == '\\' || c == ':') return false;
+  return true;
 }
 }
 
@@ -53,7 +63,16 @@ TExternalProgramFx::~TExternalProgramFx() {}
 //------------------------------------------------------------------
 
 void TExternalProgramFx::initialize(std::string name) {
-  TFilePath fp = getExternFxPath() + (name + ".xml");
+  m_authorized = false;
+  if (!validDefinitionName(name)) return;
+  const auto root = getExternFxPath();
+  const auto fp   = root + (name + ".xml");
+  const QFileInfo xml(QString::fromStdWString(fp.getWideString()));
+  const QFileInfo dir(QString::fromStdWString(root.getWideString()));
+  if (!dir.isAbsolute() || !dir.isDir() || !xml.isFile() || xml.isSymLink() ||
+      dir.canonicalFilePath().isEmpty() ||
+      xml.canonicalPath() != dir.canonicalFilePath())
+    return;
   TIStream is(fp);
   if (!is) return;
 
@@ -68,6 +87,7 @@ void TExternalProgramFx::initialize(std::string name) {
         if (executable == TFilePath())
           throw TException("missing executable path");
         if (args == "") throw TException("missing args string");
+        if (m_authorized) throw TException("duplicate executable");
         setExecutable(executable, args);
       } else if (tagName == "inport" || tagName == "outport") {
         std::string portName = is.getTagAttribute("name");
@@ -94,6 +114,7 @@ void TExternalProgramFx::initialize(std::string name) {
       bindParam(this, m_params[i]->getName(), m_params[i]);
 
   } catch (...) {
+    m_authorized = false;
   }
 }
 
@@ -119,24 +140,54 @@ void TExternalProgramFx::addPort(std::string portName, std::string ext,
 
 //------------------------------------------------------------------
 
+bool TExternalProgramFx::matchesLocalDefinition() const {
+  if (!validDefinitionName(m_externFxName)) return false;
+  TExternalProgramFx local(m_externFxName);
+  if (!local.m_authorized || !local.m_executablePath.isAbsolute() ||
+      local.m_executablePath.getWideString() != m_executablePath.getWideString() ||
+      local.m_args != m_args || local.m_ports.size() != m_ports.size() ||
+      local.m_params.size() != m_params.size())
+    return false;
+
+  for (const auto &item : m_ports) {
+    auto it = local.m_ports.find(item.first);
+    if (it == local.m_ports.end() || it->second.m_ext != item.second.m_ext ||
+        bool(it->second.m_port) != bool(item.second.m_port))
+      return false;
+  }
+  for (size_t i = 0; i < m_params.size(); ++i)
+    if (local.m_params[i]->getName() != m_params[i]->getName()) return false;
+  return true;
+}
+
+//------------------------------------------------------------------
+
 TFx *TExternalProgramFx::clone(bool recursive) const {
-  TExternalProgramFx *fx =
-      dynamic_cast<TExternalProgramFx *>(TExternFx::create(m_externFxName));
-  assert(fx);
-  // new TExternalProgramFx();
-  // fx->setExecutable(m_executablePath, m_args);
-
-  // copia della time region
+  // Reopening a definition by scene name could turn a blocked FX into an
+  // enabled one. Preserve the loaded schema even when no definition exists.
+  auto *fx = new TExternalProgramFx();
+  fx->m_externFxName   = m_externFxName;
+  fx->m_executablePath = m_executablePath;
+  fx->m_args           = m_args;
+  fx->m_authorized     = m_authorized;
   fx->setActiveTimeRegion(getActiveTimeRegion());
-  // fx->m_imp->m_activeTimeRegion = m_imp->m_activeTimeRegion;
-
+  for (int i = 0; i < getInputPortCount(); ++i) {
+    const auto name = getInputPortName(i);
+    fx->addPort(name, m_ports.at(name).m_ext, true);
+  }
+  for (const auto &entry : m_ports)
+    if (!entry.second.m_port)
+      fx->addPort(entry.first, entry.second.m_ext, false);
+  for (const auto &source : m_params) {
+    TDoubleParamP param = new TDoubleParam();
+    param->setName(source->getName());
+    fx->m_params.push_back(param);
+  }
+  // bindParam stores the address of the smart pointer. Bind only after
+  // the vector stops growing, never to a temporary local variable.
+  for (auto &param : fx->m_params)
+    bindParam(fx, param->getName(), param);
   fx->getParams()->copy(getParams());
-
-  assert(getInputPortCount() == fx->getInputPortCount());
-
-  // std::map<std::string, Port>::const_iterator j;
-  // for(j=m_ports.begin(); j!=m_ports.end(); ++j)
-  //  fx->addPort(j->first, j->second.m_ext, j->second.m_port != 0);
 
   // copia ricorsiva sulle porte
   if (recursive) {
@@ -197,6 +248,9 @@ return false;
 
 void TExternalProgramFx::doCompute(TTile &tile, double frame,
                                    const TRenderSettings &ri) {
+  if (!m_authorized)
+    throw TException("External FX blocked: no matching local definition with "
+                     "an absolute executable path in plugins/externFxs");
   TRaster32P ras = tile.getRaster();
   if (!ras) return;
   std::string args           = m_args;
@@ -349,6 +403,7 @@ while(pix<endPix)
 //------------------------------------------------------------------
 
 void TExternalProgramFx::loadData(TIStream &is) {
+  m_authorized = false;
   std::string tagName;
   while (is.openChild(tagName)) {
     if (tagName == "path") {
@@ -357,7 +412,6 @@ void TExternalProgramFx::loadData(TIStream &is) {
       is >> m_args;
     } else if (tagName == "name") {
       is >> m_externFxName;
-      // initialize(m_externFxName);
     } else if (tagName == "params") {
       while (is.matchTag(tagName)) {
         if (tagName == "param") {
@@ -389,6 +443,12 @@ void TExternalProgramFx::loadData(TIStream &is) {
     } else
       throw TException("unexpected tag " + tagName);
     is.closeChild();
+  }
+  try {
+    m_authorized = matchesLocalDefinition();
+  } catch (...) {
+    // Preserve scene data for editing if the local definition is unreadable.
+    m_authorized = false;
   }
 }
 
