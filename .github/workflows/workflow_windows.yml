@@ -332,6 +332,21 @@ jobs:
           xcopy /Y /E /I ..\..\stuff .\Opentoonz\portablestuff
         shell: cmd
 
+      - name: Test packaged ImageMagick External FX
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!(Get-Command magick.exe -ErrorAction SilentlyContinue)) {
+            choco install imagemagick -y --no-progress
+            if ($LASTEXITCODE) { throw 'ImageMagick installation failed' }
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + $env:Path
+          }
+          $magick = (Get-Command magick.exe -CommandType Application).Source
+          cd toonz/build/Opentoonz
+          ./external_fx_test.exe $magick
+          if ($LASTEXITCODE) { throw "External FX test failed ($LASTEXITCODE)" }
+
       - name: Test 3D LUT Bake
         shell: cmd
         run: |
