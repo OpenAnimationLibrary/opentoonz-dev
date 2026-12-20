@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QSaveFile>
 #include <cstdio>
 
 namespace {
@@ -98,6 +99,24 @@ int run(const QString &program, bool install) {
   TFxP clone = copy->clone(false);
   if (!checkPixels(dynamic_cast<TExternalProgramFx *>(clone.getPointer()))) return 11;
   std::puts("PASS saveData/loadData and clone");
+  if (install) {
+    // Opt-in for the portable test copy only. Do not touch global profiles.
+    const QString menu = QCoreApplication::applicationDirPath() +
+                         "/portablestuff/profiles/layouts/fxs/fxs.lst";
+    QFile original(menu);
+    if (!original.open(QIODevice::ReadOnly)) return 13;
+    auto bytes = original.readAll();
+    if (original.error() != QFileDevice::NoError) return 13;
+    original.close();
+    const int pos = bytes.lastIndexOf("</fxs>");
+    if (pos < 0 || bytes.contains("_ext_ImageMagickNegate")) return 14;
+    if (!QFile::copy(menu, menu + ".before-negate")) return 15;
+    bytes.insert(pos, "  <External>\n    _ext_ImageMagickNegate\n  </External>\n");
+    QSaveFile updated(menu);
+    if (!updated.open(QIODevice::WriteOnly) ||
+        updated.write(bytes) != bytes.size() || !updated.commit()) return 16;
+    std::puts("Installed External / _ext_ImageMagickNegate in the portable menu.");
+  }
   cleanup.keep = install;
   return 0;
 }
@@ -114,7 +133,7 @@ int main(int argc, char **argv) {
     TThread::init();
     return run(args.at(1), args.size() == 3);
   } catch (const TException &e) {
-    std::fprintf(stderr, "External FX: %s\n", ::to_string(e.getMessage()).c_str());
+    std::fprintf(stderr, "External FX: %s\n", qPrintable(QString::fromStdWString(e.getMessage())));
   } catch (...) {
     std::fputs("Unexpected External FX exception\n", stderr);
   }
