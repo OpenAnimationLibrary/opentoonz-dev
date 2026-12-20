@@ -1,6 +1,7 @@
 
 
 // Tnz6 includes
+#include "texternfx.h"
 #include "crashhandler.h"
 #include "mainwindow.h"
 #include "flipbook.h"
@@ -518,6 +519,8 @@ int main(int argc, char *argv[]) {
 
   // Toonz environment
   initToonzEnv();
+  TExternalProgramPolicy::setAllowed(
+      Preferences::instance()->getBoolValue(runExternalEffectPrograms));
 
   // Read the saved preference only after the Toonz environment is initialized.
   // Preserve existing platform defaults when enabled; disabling also prevents

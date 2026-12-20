@@ -330,6 +330,17 @@ InsertFxPopup::InsertFxPopup(QWidget *parent, Qt::WindowFlags flags)
                              "fxs" + "fxs.lst");
   m_presetFolder = TFilePath(ToonzFolder::getFxPresetFolder() + "presets");
   loadFx(path);
+  std::vector<std::string> external;
+  TExternFx::getNames(external);
+  if (!external.empty()) {
+    auto *group = new QTreeWidgetItem(m_fxTree, QStringList(tr("External")));
+    group->setIcon(0, createQIcon("folder", true));
+    for (const auto &name : external) {
+      auto *item = new QTreeWidgetItem(group, QStringList(QString::fromStdString(name)));
+      item->setData(0, Qt::UserRole, QString::fromStdString("_ext_" + name));
+      item->setIcon(0, m_fxIcon);
+    }
+  }
   loadMacro();
 
   // add 'Plugins' directory

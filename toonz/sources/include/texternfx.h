@@ -3,6 +3,7 @@
 #ifndef TEXTERNFX_H
 #define TEXTERNFX_H
 
+#include <memory>
 #include "tbasefx.h"
 #include "trasterfx.h"
 
@@ -18,12 +19,18 @@
 
 //---------------------------------------------------------
 
+class DVAPI TExternalProgramPolicy {
+public:
+  static void setAllowed(bool allowed);
+  static bool isAllowed();
+};
+
 class DVAPI TExternFx : public TBaseRasterFx {
 public:
   TExternFx() { setName(L"ExternFx"); }
 
   static TExternFx *create(std::string name);
-  void getNames(std::vector<std::string> &names);
+  static void getNames(std::vector<std::string> &names);
 };
 
 //---------------------------------------------------------
@@ -42,12 +49,18 @@ class DVAPI TExternalProgramFx final : public TExternFx {
   };
 
   std::map<std::string, Port> m_ports;
+  std::vector<std::unique_ptr<TRasterFxPort>> m_ownedPorts;
   // std::map<std::string, TParamP> m_params;
   std::vector<TParamP> m_params;
 
   TFilePath m_executablePath;
   std::string m_args;
   std::string m_externFxName;
+  // Runtime only. Scene data must never grant permission by itself.
+  bool m_authorized = false;
+  bool m_showInMenu = false;
+  bool resolveLocalDefinition();
+  friend class TExternFx;
 
 public:
   TExternalProgramFx(std::string name);
@@ -58,6 +71,7 @@ public:
 
   TFx *clone(bool recursive = true) const override;
 
+  std::string getAlias(double frame, const TRenderSettings &info) const override;
   bool doGetBBox(double frame, TRectD &bBox,
                  const TRenderSettings &info) override;
   void doCompute(TTile &tile, double frame, const TRenderSettings &ri) override;
@@ -69,6 +83,7 @@ public:
   void setExecutable(TFilePath fp, std::string args) {
     m_executablePath = fp;
     m_args           = args;
+    m_authorized     = true;
   }
 
   void addPort(std::string portName, std::string ext, bool isInput);

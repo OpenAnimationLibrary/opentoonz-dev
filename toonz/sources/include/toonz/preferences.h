@@ -120,6 +120,7 @@ public:
   // General
   void enableAutosave();
   void setAutosavePeriod();
+  void setExternalProgramPolicy();
   void setUndoMemorySize();
   // Interface
   void setPixelsOnly();

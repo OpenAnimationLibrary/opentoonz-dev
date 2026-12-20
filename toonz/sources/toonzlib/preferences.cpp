@@ -1,5 +1,6 @@
 
 
+#include "texternfx.h"
 #include "toonz/preferences.h"
 
 // TnzLib includes
@@ -522,6 +523,8 @@ void Preferences::definePreferenceItems() {
   define(otlutPath, "otlutPath", QMetaType::QString, "");
   define(ffmpegTimeout, "ffmpegTimeout", QMetaType::Int, 600, 1,
          std::numeric_limits<int>::max());
+  define(runExternalEffectPrograms, "runExternalEffectPrograms", QMetaType::Bool, false);
+  setCallBack(runExternalEffectPrograms, &Preferences::setExternalProgramPolicy);
   define(fastRenderPath, "fastRenderPath", QMetaType::QString, "desktop");
   define(ffmpegMultiThread, "ffmpegMultiThread", QMetaType::Bool, false);
   define(quickTimeBackend, "quickTimeBackend", QMetaType::Bool, false);
@@ -1193,4 +1196,8 @@ QString Preferences::getColorCalibrationLutPath(QString &monitorName) const {
       item.value.value<QMap<QString, QVariant>>();
 
   return lutPathMap.value(monitorName).toString();
+}
+
+void Preferences::setExternalProgramPolicy() {
+  TExternalProgramPolicy::setAllowed(getBoolValue(runExternalEffectPrograms));
 }
