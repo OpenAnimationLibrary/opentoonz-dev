@@ -247,8 +247,11 @@ TFx *TExternalProgramFx::clone(bool recursive) const {
     TDoubleParamP param = new TDoubleParam();
     param->setName(source->getName());
     fx->m_params.push_back(param);
-    bindParam(fx, param->getName(), param);
   }
+  // bindParam stores the address of the smart pointer. Bind only after
+  // the vector stops growing, never to a temporary local variable.
+  for (auto &param : fx->m_params)
+    bindParam(fx, param->getName(), param);
   fx->getParams()->copy(getParams());
 
   // copia ricorsiva sulle porte
