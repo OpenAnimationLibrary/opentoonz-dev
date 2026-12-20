@@ -2,6 +2,10 @@
 
 #include "texternfx.h"
 #include <QFileInfo>
+#include <QDir>
+#include <atomic>
+#include <cmath>
+#include <set>
 #include "tsystem.h"
 #include "tdoubleparam.h"
 #include "timage_io.h"
@@ -21,6 +25,7 @@
 #endif
 
 namespace {
+std::atomic<bool> programsAllowed{false};
 
 // Split the template before substituting paths so each path remains literal.
 // Support Qt versions before 5.15 and retain explicit empty arguments.
@@ -73,8 +78,12 @@ void runExternalProgram(const TFilePath &path, const QStringList &arguments) {
   process.start(QString::fromStdWString(path.getWideString()), arguments);
   if (!process.waitForStarted())
     throw TException("External FX: could not start program");
-  if (!process.waitForFinished(-1) ||
-      process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+  if (!process.waitForFinished(60000)) {
+    process.kill();
+    process.waitForFinished();
+    throw TException("External FX: program timed out");
+  }
+  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
     throw TException("External FX: program failed");
 }
 
@@ -95,8 +104,23 @@ bool validDefinitionName(const std::string &name) {
 
 //=========================================================
 
-// not implemented yet
-void TExternFx::getNames(std::vector<std::string> &names) {}
+void TExternalProgramPolicy::setAllowed(bool allowed) { programsAllowed = allowed; }
+bool TExternalProgramPolicy::isAllowed() { return programsAllowed.load(); }
+
+void TExternFx::getNames(std::vector<std::string> &names) {
+  names.clear();
+  const QDir dir(QString::fromStdWString(getExternFxPath().getWideString()));
+  for (const auto &file : dir.entryInfoList(QStringList() << "*.xml",
+                                           QDir::Files | QDir::NoSymLinks)) {
+    try {
+      const auto id = file.completeBaseName().toStdString();
+      TExternalProgramFx fx(id);
+      if (fx.m_authorized && fx.m_showInMenu) names.push_back(id);
+    } catch (...) {
+      // One malformed definition must not prevent loading the other effects.
+    }
+  }
+}
 
 //=========================================================
 
@@ -129,6 +153,7 @@ TExternalProgramFx::~TExternalProgramFx() {}
 
 void TExternalProgramFx::initialize(std::string name) {
   m_authorized = false;
+  m_showInMenu = false;
   if (!validDefinitionName(name)) return;
   const auto root = getExternFxPath();
   const auto fp   = root + (name + ".xml");
@@ -144,12 +169,15 @@ void TExternalProgramFx::initialize(std::string name) {
   std::string tagName;
   if (!is.matchTag(tagName) || tagName != "externFx") return;
 
+  m_showInMenu = is.getTagAttribute("menu") == "true";
+  std::set<std::string> identifiers;
+  int outputs = 0;
   try {
     while (is.matchTag(tagName)) {
       if (tagName == "executable") {
         TFilePath executable = TFilePath(is.getTagAttribute("path"));
         std::string args     = is.getTagAttribute("args");
-        if (executable == TFilePath())
+        if (!executable.isAbsolute())
           throw TException("missing executable path");
         if (args == "") throw TException("missing args string");
         if (m_authorized) throw TException("duplicate executable");
@@ -159,6 +187,9 @@ void TExternalProgramFx::initialize(std::string name) {
         std::string ext      = is.getTagAttribute("ext");
         if (portName == "") throw TException("missing port name");
         if (ext == "") throw TException("missing port ext");
+        if (!identifiers.insert(portName).second)
+          throw TException("duplicate port or parameter");
+        if (tagName == "outport") ++outputs;
         addPort(portName, ext, tagName == "inport");
       } else if (tagName == "param") {
         std::string paramName = is.getTagAttribute("name");
@@ -167,13 +198,33 @@ void TExternalProgramFx::initialize(std::string name) {
         if (type == "") throw TException("missing param type");
         if (type != "double")
           throw TException("param type not yet implemented");
-        TDoubleParamP param = new TDoubleParam();
+        if (!identifiers.insert(paramName).second)
+          throw TException("duplicate port or parameter");
+        auto number = [&](const char *key, double fallback) {
+          const auto text = is.getTagAttribute(key);
+          if (text.empty()) return fallback;
+          bool ok = false;
+          double v = QString::fromStdString(text).toDouble(&ok);
+          if (!ok || !std::isfinite(v)) throw TException("invalid FX number");
+          return v;
+        };
+        double initial = number("default", 0.0);
+        TDoubleParamP param = new TDoubleParam(initial);
+        if (!is.getTagAttribute("min").empty() || !is.getTagAttribute("max").empty()) {
+          double lo = number("min", initial);
+          double hi = number("max", initial);
+          double step = number("step", 1.0);
+          if (lo >= hi || initial < lo || initial > hi || step <= 0)
+            throw TException("invalid FX range");
+          param->setValueRange(lo, hi, step);
+        }
         param->setName(paramName);
         m_params.push_back(param);
       } else
         throw TException("unexpected tag " + tagName);
     }
     is.closeChild();
+    if (outputs != 1) throw TException("expected one output");
 
     for (int i = 0; i < (int)m_params.size(); i++)
       bindParam(this, m_params[i]->getName(), m_params[i]);
@@ -188,7 +239,8 @@ void TExternalProgramFx::initialize(std::string name) {
 void TExternalProgramFx::addPort(std::string portName, std::string ext,
                                  bool isInput) {
   if (isInput) {
-    TRasterFxPort *port = new TRasterFxPort();
+    m_ownedPorts.emplace_back(new TRasterFxPort());
+    TRasterFxPort *port = m_ownedPorts.back().get();
     m_ports[portName]   = Port(portName, ext, port);
     addInputPort(portName, *port);
   } else
@@ -205,12 +257,11 @@ void TExternalProgramFx::addPort(std::string portName, std::string ext,
 
 //------------------------------------------------------------------
 
-bool TExternalProgramFx::matchesLocalDefinition() const {
+bool TExternalProgramFx::resolveLocalDefinition() {
   if (!validDefinitionName(m_externFxName)) return false;
   TExternalProgramFx local(m_externFxName);
   if (!local.m_authorized || !local.m_executablePath.isAbsolute() ||
-      local.m_executablePath.getWideString() != m_executablePath.getWideString() ||
-      local.m_args != m_args || local.m_ports.size() != m_ports.size() ||
+      local.m_ports.size() != m_ports.size() ||
       local.m_params.size() != m_params.size())
     return false;
 
@@ -222,6 +273,13 @@ bool TExternalProgramFx::matchesLocalDefinition() const {
   }
   for (size_t i = 0; i < m_params.size(); ++i)
     if (local.m_params[i]->getName() != m_params[i]->getName()) return false;
+  for (size_t i = 0; i < m_params.size(); ++i) {
+    TDoubleParamP installed = local.m_params[i];
+    TDoubleParamP saved = m_params[i];
+    double lo, hi, step;
+    if (installed->getValueRange(lo, hi, step)) saved->setValueRange(lo, hi, step);
+  }
+  setExecutable(local.m_executablePath, local.m_args);
   return true;
 }
 
@@ -272,6 +330,11 @@ TFx *TExternalProgramFx::clone(bool recursive) const {
 
 //------------------------------------------------------------------
 
+std::string TExternalProgramFx::getAlias(double frame, const TRenderSettings &info) const {
+  return TExternFx::getAlias(frame, info) + "[" + m_externFxName +
+         (m_authorized && TExternalProgramPolicy::isAllowed() ? ":on]" : ":off]");
+}
+
 bool TExternalProgramFx::doGetBBox(double frame, TRectD &bBox,
                                    const TRenderSettings &info) {
   // bBox = TRectD(-30,-30,30,30);
@@ -313,6 +376,9 @@ return false;
 
 void TExternalProgramFx::doCompute(TTile &tile, double frame,
                                    const TRenderSettings &ri) {
+  if (!TExternalProgramPolicy::isAllowed())
+    throw TException("External FX disabled: enable Run External Effect Programs "
+                     "in Preview/Render or pass -allowexternalprograms to TComposer");
   if (!m_authorized)
     throw TException("External FX blocked: no matching local definition with "
                      "an absolute executable path in plugins/externFxs");
@@ -404,9 +470,11 @@ void TExternalProgramFx::loadData(TIStream &is) {
   std::string tagName;
   while (is.openChild(tagName)) {
     if (tagName == "path") {
-      is >> m_executablePath;
+      TFilePath ignored;
+      is >> ignored;
     } else if (tagName == "args") {
-      is >> m_args;
+      std::string ignored;
+      is >> ignored;
     } else if (tagName == "name") {
       is >> m_externFxName;
     } else if (tagName == "params") {
@@ -422,6 +490,14 @@ void TExternalProgramFx::loadData(TIStream &is) {
       }
       for (int i = 0; i < (int)m_params.size(); i++)
         bindParam(this, m_params[i]->getName(), m_params[i]);
+    } else if (tagName == "curves") {
+      size_t index = 0;
+      while (is.openChild(tagName)) {
+        if (tagName != "curve" || index >= m_params.size())
+          throw TException("invalid External FX curve");
+        m_params[index++]->loadData(is);
+        is.closeChild();
+      }
     } else if (tagName == "ports") {
       while (is.matchTag(tagName)) {
         if (tagName == "port") {
@@ -442,7 +518,7 @@ void TExternalProgramFx::loadData(TIStream &is) {
     is.closeChild();
   }
   try {
-    m_authorized = matchesLocalDefinition();
+    m_authorized = resolveLocalDefinition();
   } catch (...) {
     // Preserve scene data for editing if the local definition is unreadable.
     m_authorized = false;
@@ -451,8 +527,7 @@ void TExternalProgramFx::loadData(TIStream &is) {
 
 void TExternalProgramFx::saveData(TOStream &os) {
   os.child("name") << m_externFxName;
-  os.child("path") << m_executablePath;
-  os.child("args") << m_args;
+  // Only the local declaration supplies the executable and arguments.
   os.openChild("params");
   for (int i = 0; i < getParams()->getParamCount(); i++) {
     std::map<std::string, std::string> attr;
@@ -461,6 +536,15 @@ void TExternalProgramFx::saveData(TOStream &os) {
     os.openCloseChild("param", attr);
   }
   os.closeChild();
+  if (!m_params.empty()) {
+    os.openChild("curves");
+    for (auto &param : m_params) {
+      os.openChild("curve");
+      param->saveData(os);
+      os.closeChild();
+    }
+    os.closeChild();
+  }
   os.openChild("ports");
   std::map<std::string, Port>::iterator portIt;
   for (portIt = m_ports.begin(); portIt != m_ports.end(); ++portIt) {

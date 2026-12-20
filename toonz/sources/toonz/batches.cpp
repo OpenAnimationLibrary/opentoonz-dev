@@ -244,7 +244,11 @@ commandline += " -id " + task->m_id;*/
   }
 
   process->setProgram(task->getCommandLinePrgName());
-  process->setArguments(task->getCommandLineArgumentsList());
+  auto arguments = task->getCommandLineArgumentsList();
+  if (task->m_isComposerTask &&
+      Preferences::instance()->getBoolValue(runExternalEffectPrograms))
+    arguments << "-allowexternalprograms";
+  process->setArguments(arguments);
   process->start();
   process->waitForFinished(-1);
 

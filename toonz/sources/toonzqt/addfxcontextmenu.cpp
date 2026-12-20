@@ -239,6 +239,21 @@ void AddFxContextMenu::loadFxs() {
   } catch (...) {
   }
 
+  std::vector<std::string> external;
+  TExternFx::getNames(external);
+  if (!external.empty()) {
+    auto populate = [&](QMenu *parent, QActionGroup *actions) {
+      QMenu *group = parent->addMenu(tr("External"));
+      for (const auto &name : external) {
+        QAction *item = group->addAction(QString::fromStdString(name));
+        item->setData(QString::fromStdString("_ext_" + name));
+        actions->addAction(item);
+      }
+    };
+    populate(m_insertMenu, m_insertActionGroup);
+    populate(m_addMenu, m_addActionGroup);
+    populate(m_replaceMenu, m_replaceActionGroup);
+  }
   scan_all_plugins("", this);
 }
 

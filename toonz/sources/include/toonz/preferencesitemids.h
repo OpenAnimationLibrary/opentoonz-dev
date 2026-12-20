@@ -256,6 +256,7 @@ enum PreferencesItemId {
   // Tape Tool confirmation (stored only; no Preferences popup control)
   tapeToolFillRiskPolicy,
 
+  runExternalEffectPrograms,
   PreferencesItemCount
 };
 

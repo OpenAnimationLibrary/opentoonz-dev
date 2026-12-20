@@ -1361,6 +1361,7 @@ QString PreferencesPopup::getUIString(PreferencesItemId id) {
       {pdfRendererPath, tr("PDF Converter Path:")},
       {otlutPath, tr("OTLUT Path:")},
       {ffmpegTimeout, tr("FFmpeg Timeout:")},
+      {runExternalEffectPrograms, tr("Run External Effect Programs")},
       {fastRenderPath, tr("Fast Render Path:")},
       {ffmpegMultiThread,
        tr("Allow Multi-Thread in FFMPEG Rendering (UNSTABLE)")},
@@ -2556,6 +2557,11 @@ QWidget* PreferencesPopup::createPreviewPage() {
                    this),
         renderLay->rowCount(), 0, 1, 3, Qt::AlignLeft | Qt::AlignVCenter);
     insertUI(fastRenderPath, renderLay);
+    insertUI(runExternalEffectPrograms, renderLay);
+    auto *hint = new QLabel(tr("Enable only for trusted programs installed through "
+                               "plugins/externFxs. Applies to local batch renders too."), this);
+    hint->setWordWrap(true);
+    renderLay->addWidget(hint, renderLay->rowCount(), 0, 1, 3);
   }
 
   lay->setRowStretch(lay->rowCount(), 1);

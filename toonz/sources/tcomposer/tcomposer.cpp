@@ -4,6 +4,7 @@
 #define _CRT_SECURE_NO_DEPRECATE (1)  // use of fopen deprecated
 
 // TFarmController includes
+#include "texternfx.h"
 #include "tfarmcontroller.h"
 
 // TnzStdfx includes
@@ -611,9 +612,11 @@ int main(int argc, char *argv[]) {
   StringQualifier nthreads("-nthreads n", "Number of rendering threads");
   StringQualifier tileSize("-maxtilesize n",
                            "Enable tile rendering of max n MB per tile");
+  SimpleQualifier allowExternalPrograms(
+      "-allowexternalprograms", "Allow locally installed external effect programs");
   StringQualifier tmsg("-tmsg val", "only internal use");
   usageLine = srcName + dstName + range + stepOpt + shrinkOpt + multimedia +
-              farmData + idq + nthreads + tileSize + tmsg;
+              farmData + idq + nthreads + tileSize + tmsg + allowExternalPrograms;
 
   // system path qualifiers
   std::map<QString, std::unique_ptr<TCli::QualifierT<TFilePath>>>
@@ -644,6 +647,7 @@ int main(int argc, char *argv[]) {
   Usage usage(argv[0]);
   usage.add(usageLine);
   if (!usage.parse(argc, argv)) exit(1);
+  TExternalProgramPolicy::setAllowed(allowExternalPrograms.isSelected());
 
   QHash<QString, QString> argumentPathValues;
   for (auto q_itr = systemPathQualMap.begin(); q_itr != systemPathQualMap.end();
