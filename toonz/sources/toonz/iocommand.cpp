@@ -98,6 +98,8 @@
 #include <QByteArray>
 #include <QClipboard>
 #include <QDirIterator>
+#include <QDesktopServices>
+#include <QUrl>
 
 // boost includes
 #include <boost/optional.hpp>
@@ -3607,6 +3609,26 @@ public:
     }
   }
 } saveProjectTemplate;
+
+//-----------------------------------------------------------------------------
+
+class OpenProjectFolderCommandHandler final : public MenuItemHandler {
+public:
+  OpenProjectFolderCommandHandler() : MenuItemHandler(MI_OpenProjectFolder) {}
+  void execute() override {
+    TFilePath folderPath =
+        TProjectManager::instance()->getCurrentProject()->getProjectFolder();
+    if (folderPath.isEmpty() || !TFileStatus(folderPath).doesExist()) {
+      DVGui::warning(QObject::tr("The project folder could not be found."));
+      return;
+    }
+    QString folder = folderPath.getQString();
+    // UNC paths may need to be opened as a plain URL first.
+    if (TSystem::isUNC(folderPath) && QDesktopServices::openUrl(QUrl(folder)))
+      return;
+    QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+  }
+} openProjectFolderCommandHandler;
 
 //-----------------------------------------------------------------------------
 
