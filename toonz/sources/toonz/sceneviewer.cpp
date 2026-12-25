@@ -1123,6 +1123,34 @@ void SceneViewer::changeEvent(QEvent *event) {
 
 //-----------------------------------------------------------------------------
 
+QColor SceneViewer::getTableColor() const {
+  if (m_tableColorOverride.isValid()) return m_tableColorOverride;
+  const TPixel32 color = Preferences::instance()->getTableColor();
+  return QColor(color.r, color.g, color.b);
+}
+
+//-----------------------------------------------------------------------------
+
+void SceneViewer::setTableColor(const QColor &color) {
+  if (m_tableColorOverride == color) return;
+  m_tableColorOverride = color;
+  GLInvalidateAll();
+}
+
+//-----------------------------------------------------------------------------
+
+void SceneViewer::changeEvent(QEvent *event) {
+  TToolViewer::changeEvent(event);
+  if (event->type() != QEvent::StyleChange) return;
+
+  // Qt does not reset qproperty values when a stylesheet rule is removed.
+  m_tableColorOverride = QColor();
+  if (testAttribute(Qt::WA_WState_Polished)) style()->polish(this);
+  GLInvalidateAll();
+}
+
+//-----------------------------------------------------------------------------
+
 void SceneViewer::showEvent(QShowEvent *) {
   m_visualSettings.m_sceneProperties =
       TApp::instance()->getCurrentScene()->getScene()->getProperties();
