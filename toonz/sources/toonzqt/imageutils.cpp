@@ -640,90 +640,75 @@ void convert(const TFilePath &source, const TFilePath &dest,
 
 //=============================================================================
 
-bool isAAImage(TFilePath path) {
-  QImage img(path.getQString());
-  if (img.isNull()) return false;
+NaaImage::NaaImage(const QImage &image) {
+  // The flood fill stores a linear pixel index in each 32-bit stack entry.
+  const int width  = image.width();
+  const int height = image.height();
+  if (image.isNull() || quint64(width) * height > UINT32_MAX) return;
 
-  uint16_t width            = img.width();
-  uint16_t height           = img.height();
-  uint32_t lonelyPixelCount = 0;
-  uint32_t totalPixels      = width * height;
+  // Grayscale and indexed files need not have a QRgb per pixel. Preserve
+  // alpha and use Qt's color table when expanding indexed images.
+  m_image = image.format() == QImage::Format_RGB32
+                ? image
+                : image.convertToFormat(QImage::Format_ARGB32);
+  if (m_image.isNull()) return;
 
-  std::unordered_map<uint32_t, uint32_t> colorCount;
-
-  const QRgb *imgData = reinterpret_cast<const QRgb *>(img.bits());
-
+  std::unordered_map<QRgb, uint32_t> colorCount;
   for (int y = 0; y < height; ++y) {
-    for (int x = 0; x < width; ++x) {
-      QRgb color = imgData[y * width + x];
-      colorCount[color]++;
-    }
+    const QRgb *line = row(y);
+    for (int x = 0; x < width; ++x) ++colorCount[line[x]];
   }
 
-  uint32_t maxCount    = 0;
-  QRgb mostCommonColor = 0;
   for (const auto &pair : colorCount) {
-    if (pair.second > maxCount) {
-      maxCount        = pair.second;
-      mostCommonColor = pair.first;
+    if (pair.second > m_backgroundCount) {
+      m_backgroundCount = pair.second;
+      m_backgroundColor = pair.first;
     }
   }
+}
+
+bool NaaImage::isAAImage() const {
+  if (!isValid()) return false;
+
+  const int width           = m_image.width();
+  const int height          = m_image.height();
+  uint32_t lonelyPixelCount = 0;
+  uint32_t totalPixels      = uint32_t(width) * height;
 
   for (int y = 1; y < height - 1; ++y) {
-    int xcount = 0;
+    const QRgb *above = row(y - 1);
+    const QRgb *line  = row(y);
+    const QRgb *below = row(y + 1);
+    int xcount        = 0;
     for (int x = 1; x < width - 1; ++x) {
-      QRgb centerColor = imgData[y * width + x];
+      const QRgb centerColor = line[x];
 
-      if (centerColor == mostCommonColor) {
+      if (centerColor == m_backgroundColor) {
         ++xcount;
         continue;
       }
 
-      int diffCount = 0;
-
-      if (imgData[y * width + (x - 1)] != centerColor) ++diffCount;
-      if (imgData[y * width + (x + 1)] != centerColor) ++diffCount;
-      if (imgData[(y - 1) * width + x] != centerColor) ++diffCount;
-      if (imgData[(y + 1) * width + x] != centerColor) ++diffCount;
-
-      if (diffCount == 4) {
-        lonelyPixelCount++;
-      }
+      if (line[x - 1] != centerColor && line[x + 1] != centerColor &&
+          above[x] != centerColor && below[x] != centerColor)
+        ++lonelyPixelCount;
     }
     if (xcount == width - 2) totalPixels -= width;
   }
 
-  double ratio = double(lonelyPixelCount) / (totalPixels + 1);
+  double ratio = double(lonelyPixelCount) / (totalPixels + 1.0);
 
   const double value = 0.05 / 100;
   return ratio > value;
 }
 
-bool isPaintedImage(TFilePath path) {
-  QImage img(path.getQString());
-  if (img.isNull()) return false;
-  const uint16_t width       = img.width();
-  const uint16_t height      = img.height();
-  const QRgb *imgData        = reinterpret_cast<const QRgb *>(img.bits());
-  const uint32_t totalPixels = width * height;
+bool NaaImage::isPaintedImage() const {
+  if (!isValid()) return false;
 
-  std::unordered_map<uint32_t, uint32_t> colorCount;
-
-  for (int y = 0; y < height; ++y) {
-    for (int x = 0; x < width; ++x) {
-      QRgb color = imgData[y * width + x];
-      colorCount[color]++;
-    }
-  }
-
-  uint32_t maxCount    = 0;
-  QRgb backgroundColor = 0;
-  for (const auto &pair : colorCount) {
-    if (pair.second > maxCount) {
-      maxCount        = pair.second;
-      backgroundColor = pair.first;
-    }
-  }
+  const int width                 = m_image.width();
+  const int height                = m_image.height();
+  const uint32_t totalPixels      = uint32_t(width) * height;
+  const uint32_t objectColorCount = totalPixels - m_backgroundCount;
+  if (objectColorCount == 0) return false;
 
   std::vector<uint8_t> visited(totalPixels, 0);
   std::vector<uint32_t> stack;
@@ -731,76 +716,51 @@ bool isPaintedImage(TFilePath path) {
 
   uint32_t outerBackgroundCount = 0;
 
-  auto tryPush = [&](uint16_t x, uint16_t y) {
-    uint32_t idx = y * width + x;
-    if (!visited[idx] && imgData[idx] == backgroundColor) {
+  auto tryPush = [&](int x, int y) {
+    const uint32_t idx = uint32_t(y) * width + x;
+    if (!visited[idx] && row(y)[x] == m_backgroundColor) {
       visited[idx] = 1;
-      outerBackgroundCount++;
-      stack.push_back((static_cast<uint32_t>(y) << 16) | x);
+      ++outerBackgroundCount;
+      stack.push_back(idx);
     }
   };
 
-  for (uint16_t x = 0; x < width; ++x) {
+  for (int x = 0; x < width; ++x) {
     tryPush(x, 0);
     tryPush(x, height - 1);
   }
-  for (uint16_t y = 1; y < height - 1; ++y) {
+  for (int y = 1; y < height - 1; ++y) {
     tryPush(0, y);
     tryPush(width - 1, y);
   }
 
-  // DFS
+  // Flood fill the background connected to the image boundary.
   while (!stack.empty()) {
-    uint32_t packed = stack.back();
+    const uint32_t idx = stack.back();
     stack.pop_back();
 
-    uint16_t y   = packed >> 16;
-    uint16_t x   = packed & 0xFFFF;
-    uint32_t idx = y * width + x;
-
-    if (y > 0) {
-      uint32_t nidx = idx - width;
-      if (!visited[nidx] && imgData[nidx] == backgroundColor) {
-        visited[nidx] = 1;
-        outerBackgroundCount++;
-        stack.push_back((static_cast<uint32_t>(y - 1) << 16) | x);
-      }
-    }
-    if (y < height - 1) {
-      uint32_t nidx = idx + width;
-      if (!visited[nidx] && imgData[nidx] == backgroundColor) {
-        visited[nidx] = 1;
-        outerBackgroundCount++;
-        stack.push_back((static_cast<uint32_t>(y + 1) << 16) | x);
-      }
-    }
-    if (x > 0) {
-      uint32_t nidx = idx - 1;
-      if (!visited[nidx] && imgData[nidx] == backgroundColor) {
-        visited[nidx] = 1;
-        outerBackgroundCount++;
-        stack.push_back((static_cast<uint32_t>(y) << 16) | (x - 1));
-      }
-    }
-    if (x < width - 1) {
-      uint32_t nidx = idx + 1;
-      if (!visited[nidx] && imgData[nidx] == backgroundColor) {
-        visited[nidx] = 1;
-        outerBackgroundCount++;
-        stack.push_back((static_cast<uint32_t>(y) << 16) | (x + 1));
-      }
-    }
+    const int y = idx / width;
+    const int x = idx % width;
+    if (y > 0) tryPush(x, y - 1);
+    if (y < height - 1) tryPush(x, y + 1);
+    if (x > 0) tryPush(x - 1, y);
+    if (x < width - 1) tryPush(x + 1, y);
   }
 
-  uint32_t objectColorCount     = totalPixels - maxCount;
-  uint32_t innerBackgroundCount = maxCount - outerBackgroundCount;
-
-  if (objectColorCount == 0) return 0.0;
-
+  const uint32_t innerBackgroundCount =
+      m_backgroundCount - outerBackgroundCount;
   double ratio =
       double(objectColorCount) / (innerBackgroundCount + objectColorCount);
 
   return ratio > 0.3;
+}
+
+bool isAAImage(TFilePath path) {
+  return NaaImage(QImage(path.getQString())).isAAImage();
+}
+
+bool isPaintedImage(TFilePath path) {
+  return NaaImage(QImage(path.getQString())).isPaintedImage();
 }
 
 void convertNaa2Tlv(const TFilePath &source, const TFilePath &dest,

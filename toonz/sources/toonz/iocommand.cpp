@@ -2902,20 +2902,39 @@ void IoCmd::convertNAARaster2TLV(
       return ret == 1;
     }
 
+    static QImage loadFirstFrame(const TFilePath &first) {
+      QImage image(first.getQString());
+      // OpenToonz also supports compressed TGA files that Qt may not read.
+      if (image.isNull() &&
+          QString::fromStdString(first.getType()).toLower() == "tga") {
+        try {
+          TRasterP raster;
+          if (TImageReader::load(first, raster) && raster)
+            return rasterToQImage(raster, false);
+        } catch (const TException &) {
+          return QImage();
+        }
+      }
+      return image;
+    }
+
     static bool getRange(const TFilePath &path, int &from, int &to,
                          TFilePath &first) {
       TLevelP levelTmp;
       TLevelReaderP lrTmp = TLevelReaderP(path);
       if (lrTmp) {
-        levelTmp         = lrTmp->loadInfo();
+        levelTmp = lrTmp->loadInfo();
+        if (!levelTmp) return false;
         TLevel::Table *t = levelTmp->getTable();
         if (!t->empty()) {
           TFrameId start = t->begin()->first;
           TFrameId end   = t->rbegin()->first;
           if (start.getNumber() >= 0 && end.getNumber() >= 0) {
+            TImageReaderP reader = lrTmp->getFrameReader(start);
+            if (!reader) return false;
             from  = start.getNumber();
             to    = end.getNumber();
-            first = lrTmp->getFrameReader(start)->getFilePath();
+            first = reader->getFilePath();
             return true;
           }
         }
@@ -2937,8 +2956,14 @@ void IoCmd::convertNAARaster2TLV(
       int from, to;
       TFilePath first;
       if (!locals::getRange(path, from, to, first)) continue;
-      if (ImageUtils::isAAImage(first)) continue;
-      if (askUser && !locals::checkConvertPolicy(path)) continue;
+      bool painted;
+      {
+        const ImageUtils::NaaImage image(locals::loadFirstFrame(first));
+        // Leave the raster sequence alone if its first frame can't be read.
+        if (!image.isValid() || image.isAAImage()) continue;
+        if (askUser && !locals::checkConvertPolicy(path)) continue;
+        painted = image.isPaintedImage();
+      }
       if (TSystem::doesExistFileOrLevel(dstPath)) {
         OverwriteDialog dialog;
         dstPath = dstPath.withName(dialog.execute(scene, dstPath, false));
@@ -2957,7 +2982,7 @@ void IoCmd::convertNAARaster2TLV(
       }
       IoCmd::ConvertingPopup convertingPopup(TApp::instance()->getMainWindow(),
                                              path);
-      if (ImageUtils::isPaintedImage(first)) {
+      if (painted) {
         convertingPopup.setMaximum(to - from + 1);
         convertingPopup.show();
         ImageUtils::convertNaa2Tlv(path, dstPath, from, to,

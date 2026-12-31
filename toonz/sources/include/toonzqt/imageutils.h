@@ -11,6 +11,7 @@
 #include "tvectorimage.h"
 
 // Qt includes
+#include <QImage>
 #include <QWidget>
 #include <QKeyEvent>
 
@@ -103,6 +104,23 @@ void DVAPI convert(
                                                                                                                      [レベル名]と[フレーム番号]の間のドットを消す。 --*/
     const TFrameId &tmplFId = TFrameId()  //!< frame format template
 );  //!< Converts a saved level to fullcolor, and saves the result.
+
+// Analyze the same first frame before and after the TLV conversion prompt.
+class DVAPI NaaImage final {
+  QImage m_image;
+  QRgb m_backgroundColor    = 0;
+  quint32 m_backgroundCount = 0;
+
+  const QRgb *row(int y) const {
+    return reinterpret_cast<const QRgb *>(m_image.constScanLine(y));
+  }
+
+public:
+  explicit NaaImage(const QImage &image);
+  bool isValid() const { return !m_image.isNull(); }
+  bool isAAImage() const;
+  bool isPaintedImage() const;
+};
 
 bool DVAPI isAAImage(TFilePath path);
 
