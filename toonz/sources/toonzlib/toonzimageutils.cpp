@@ -228,9 +228,9 @@ static TRect fastAddInkStroke(const TToonzImageP &ti, TStroke *stroke,
   outRas->lock();
   glRas->lock();
   bool isBlendInkUp = (blendInks.find(inkId) != blendInks.end());
-  auto canDrawOn = [&](const TPixelCM32 *pix, int tone) {
+  auto canDrawOn    = [&](const TPixelCM32 *pix, int tone) {
     return canDrawInk(tone, pix->getTone(), pix->getInk(), selective,
-                      isPaletteOrder, aboveStyleIds);
+                         isPaletteOrder, aboveStyleIds);
   };
   for (int y = 0; y < outRas->getLy(); ++y) {
     TPixel32 *inPix    = glRas->pixels(y);
