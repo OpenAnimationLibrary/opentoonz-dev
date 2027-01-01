@@ -1297,6 +1297,7 @@ QMenuBar *StackedMenuBar::createFullMenuBar() {
   {
     addMenuItem(projectManagementMenu, MI_NewProject);
     addMenuItem(projectManagementMenu, MI_ProjectSettings);
+    addMenuItem(projectManagementMenu, MI_OpenProjectFolder);
     projectManagementMenu->addSeparator();
     addMenuItem(projectManagementMenu, MI_SaveDefaultSettings);
   }
