@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   publish:
-    if: github.repository == 'OpenAnimationLibrary/opentoonz-dev' && github.event.before == '9f80ff9119cf1f1f2c13358ccf052be73121d29e'
+    if: github.repository == 'OpenAnimationLibrary/opentoonz-dev' && github.event.before == '854d869e19637013e9d85a8aeb72207f711e3247'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -24,12 +24,6 @@ jobs:
           echo '7bac9a151b681a5fbf55470b5f0f6f753879da49c3766bb6e4db4d0d6082e28f  manifest.zip' | sha256sum -c -
           gh api repos/$GH_REPO/actions/artifacts/17057143426/zip > OT-Dev-2027-01-01-Windows-x64.zip
           echo 'b0ed5750e55d494d08d90c2a9637654d188185f26bed9d057d3057d5f943d214  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
-          gh api repos/$GH_REPO/actions/artifacts/17055289137/zip > OT-Dev-2027-01-01-Windows-x64.zip
-          echo 'b60799f916872326dc8d24e2952824e0ff211597b47b2d3d6d7364bab84df07f  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
-          gh api repos/$GH_REPO/actions/artifacts/17054922037/zip > OT-Dev-2027-01-01-Windows-x64.zip
-          echo '68322febdc8afa6dcd1274e22c97a1811b743aa3ee3021e9e7b091e26e31d384  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
-          gh api repos/$GH_REPO/actions/artifacts/17053578543/zip > OT-Dev-2027-01-01-Windows-x64.zip
-          echo '43107785f5e7316c942b211c02ae078df7a1432e43c5f6f350afc18abb32a37a  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
           unzip -p manifest.zip otdev-build.json > otdev-build.json
           grep -q 'd20c50de6cd327cf3f7cd13ad913e6d753c6c7ef' otdev-build.json
           unzip -tq OT-Dev-2027-01-01-Windows-x64.zip
