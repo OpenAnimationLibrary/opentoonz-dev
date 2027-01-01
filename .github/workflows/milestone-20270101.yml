@@ -1,0 +1,49 @@
+name: Publish OT-Dev January milestone
+on:
+  push:
+    branches: ['release/otdev-2027-01-01-d20c50d']
+    paths: ['.github/workflows/milestone-20270101.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'OpenAnimationLibrary/opentoonz-dev' && github.event.before == 'd20c50de6cd327cf3f7cd13ad913e6d753c6c7ef'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify Windows package and publish milestone
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/49918205153 --jq '.head_sha + ":" + .conclusion')" = 'd20c50de6cd327cf3f7cd13ad913e6d753c6c7ef:success'
+          gh api repos/$GH_REPO/actions/artifacts/17057173628/zip > manifest.zip
+          echo '7bac9a151b681a5fbf55470b5f0f6f753879da49c3766bb6e4db4d0d6082e28f  manifest.zip' | sha256sum -c -
+          gh api repos/$GH_REPO/actions/artifacts/17057143426/zip > OT-Dev-2027-01-01-Windows-x64.zip
+          echo 'b0ed5750e55d494d08d90c2a9637654d188185f26bed9d057d3057d5f943d214  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
+          gh api repos/$GH_REPO/actions/artifacts/17055289137/zip > OT-Dev-2027-01-01-Windows-x64.zip
+          echo 'b60799f916872326dc8d24e2952824e0ff211597b47b2d3d6d7364bab84df07f  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
+          gh api repos/$GH_REPO/actions/artifacts/17054922037/zip > OT-Dev-2027-01-01-Windows-x64.zip
+          echo '68322febdc8afa6dcd1274e22c97a1811b743aa3ee3021e9e7b091e26e31d384  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
+          gh api repos/$GH_REPO/actions/artifacts/17053578543/zip > OT-Dev-2027-01-01-Windows-x64.zip
+          echo '43107785f5e7316c942b211c02ae078df7a1432e43c5f6f350afc18abb32a37a  OT-Dev-2027-01-01-Windows-x64.zip' | sha256sum -c -
+          unzip -p manifest.zip otdev-build.json > otdev-build.json
+          grep -q 'd20c50de6cd327cf3f7cd13ad913e6d753c6c7ef' otdev-build.json
+          unzip -tq OT-Dev-2027-01-01-Windows-x64.zip
+          unzip -Z1 OT-Dev-2027-01-01-Windows-x64.zip > files.txt
+          grep -iE '(^|/)opentoonz.exe$' files.txt
+          sha256sum OT-Dev-2027-01-01-Windows-x64.zip otdev-build.json > SHA256SUMS.txt
+          cat > notes.md <<'EOF'
+          Windows x64 development snapshot of OT-Dev before the next upstream sync and Groundzero transfers. This is an experimental OpenAnimationLibrary fork build.
+
+          Download **OT-Dev-2027-01-01-Windows-x64.zip**, extract the entire archive to a separate folder and start OpenToonz.exe. Use copies of production scenes when testing.
+
+          [Edition source at d20c50d](https://github.com/OpenAnimationLibrary/opentoonz-dev/commit/d20c50de6cd327cf3f7cd13ad913e6d753c6c7ef) · [Windows build and tests](https://github.com/OpenAnimationLibrary/opentoonz-dev/actions/runs/49918205153)
+
+          The package manifest and SHA-256 checksums are included as separate assets.
+          EOF
+          gh release create ot-dev-2027-01-01 --target d20c50de6cd327cf3f7cd13ad913e6d753c6c7ef --prerelease --latest=false --title 'OT-Dev Milestone · January 1, 2027' --notes-file notes.md OT-Dev-2027-01-01-Windows-x64.zip otdev-build.json SHA256SUMS.txt
+          gh release view ot-dev-2027-01-01 --json url,isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease and (.assets | length) == 3) | .url' | grep 'ot-dev-2027-01-01'
