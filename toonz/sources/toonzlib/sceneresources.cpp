@@ -146,11 +146,11 @@ public:
     m_oldPaths.push_back(level->getPath());
   }
 
-  bool save() override {
+  bool save(bool backUpUnchangedLevels) override {
     // SceneLevel contains the established Save As/path-remapping behavior.
     // Running it once avoids a second sibling trying to copy over the file
     // that the first sibling has just created.
-    const bool saved = m_representative.save();
+    const bool saved = m_representative.save(backUpUnchangedLevels);
     if (saved) propagatePath(representative()->getPath(), false);
     return saved;
   }
