@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   publish:
-    if: github.repository == 'OpenAnimationLibrary/opentoonz-dev' && github.event.before == 'd20c50de6cd327cf3f7cd13ad913e6d753c6c7ef'
+    if: github.repository == 'OpenAnimationLibrary/opentoonz-dev' && github.event.before == '9f80ff9119cf1f1f2c13358ccf052be73121d29e'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -33,8 +33,14 @@ jobs:
           unzip -p manifest.zip otdev-build.json > otdev-build.json
           grep -q 'd20c50de6cd327cf3f7cd13ad913e6d753c6c7ef' otdev-build.json
           unzip -tq OT-Dev-2027-01-01-Windows-x64.zip
-          unzip -Z1 OT-Dev-2027-01-01-Windows-x64.zip > files.txt
-          grep -iE '(^|/)opentoonz.exe$' files.txt
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("OT-Dev-2027-01-01-Windows-x64.zip")
+          apps = [n for n in z.namelist() if n.lower().endswith(".exe")]
+          print(apps[:50])
+          main = [n for n in apps if n.replace(chr(92),"/").split("/")[-1].lower()=="opentoonz.exe"]
+          assert len(main)==1 and z.open(main[0]).read(2)==b"MZ"
+          PY
           sha256sum OT-Dev-2027-01-01-Windows-x64.zip otdev-build.json > SHA256SUMS.txt
           cat > notes.md <<'EOF'
           Windows x64 development snapshot of OT-Dev before the next upstream sync and Groundzero transfers. This is an experimental OpenAnimationLibrary fork build.
