@@ -1,6 +1,7 @@
 
 
 #include "toonz/toonzimageutils.h"
+#include "inkdraworder.h"
 #include "tstroke.h"
 #include "tpalette.h"
 #include "tofflinegl.h"
@@ -227,11 +228,9 @@ static TRect fastAddInkStroke(const TToonzImageP &ti, TStroke *stroke,
   outRas->lock();
   glRas->lock();
   bool isBlendInkUp = (blendInks.find(inkId) != blendInks.end());
-  // Selective (Under All) keeps every line; Palette Order only the lines whose
-  // style is above inkId in the palette.
-  auto canDrawOn = [&](const TPixelCM32 *pix) {
-    return !selective || !pix->isPureInk() ||
-           (isPaletteOrder && !aboveStyleIds.contains(pix->getInk()));
+  auto canDrawOn = [&](const TPixelCM32 *pix, int tone) {
+    return canDrawInk(tone, pix->getTone(), pix->getInk(), selective,
+                      isPaletteOrder, aboveStyleIds);
   };
   for (int y = 0; y < outRas->getLy(); ++y) {
     TPixel32 *inPix    = glRas->pixels(y);
@@ -259,10 +258,10 @@ static TRect fastAddInkStroke(const TToonzImageP &ti, TStroke *stroke,
         //  c)  ...
         if ((upTone <= dnTone) &&
             ((outPix->getInk() == inkId) || (upTone != 255)) &&
-            canDrawOn(outPix))
+            canDrawOn(outPix, upTone))
           *outPix = TPixelCM32(inkId, outPix->getPaint(), upTone);
       } else {
-        if (canDrawOn(outPix)) {
+        if (canDrawOn(outPix, upTone)) {
           // if(upTone<=192 && upTone<=dnTone)
           if (upTone == 0) *outPix = TPixelCM32(inkId, outPix->getPaint(), 0);
         }
