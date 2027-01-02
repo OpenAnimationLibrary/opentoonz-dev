@@ -301,7 +301,6 @@ public:
 
   // Import Export Tab
   QString getFfmpegPath() const { return getStringValue(ffmpegPath); }
-  QString getPdfRendererPath() const { return getStringValue(pdfRendererPath); }
   QString getOtlutPath() const { return getStringValue(otlutPath); }
   int getFfmpegTimeout() { return getIntValue(ffmpegTimeout); }
   QString getFastRenderPath() const { return getStringValue(fastRenderPath); }

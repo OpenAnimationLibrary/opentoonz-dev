@@ -39,11 +39,6 @@ DVAPI void setFFmpegTimeout(int secs);
 DVAPI void runFFmpeg(QProcess &process, const QStringList &arguments);
 DVAPI void runFFprobe(QProcess &process, const QStringList &arguments);
 
-DVAPI bool checkPdfRenderer();
-DVAPI QString autodetectPdfRenderer();
-DVAPI void setPdfRendererDir(const QString &dir);
-DVAPI void runPdfRenderer(QProcess &process, const QStringList &arguments);
-
 DVAPI bool findOtlut(QString dir);
 DVAPI bool checkOtlut();
 DVAPI QString autodetectOtlut();

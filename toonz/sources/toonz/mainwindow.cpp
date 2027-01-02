@@ -2325,9 +2325,6 @@ void MainWindow::defineActions() {
       MI_ExportOCA,
       QT_TRANSLATE_NOOP("MainWindow", "Export Open Cel Animation (OCA)"), "",
       "export_oca");
-  createMenuFileAction(MI_ExportAnimatedSVG,
-                       QT_TRANSLATE_NOOP("MainWindow", "Export Animated SVG"),
-                       "");
   createMenuFileAction(
       MI_ImportOCA,
       QT_TRANSLATE_NOOP("MainWindow", "Import Open Cel Animation (OCA)"), "",
@@ -2335,8 +2332,6 @@ void MainWindow::defineActions() {
   createMenuFileAction(
       MI_ExportTvpJson,
       QT_TRANSLATE_NOOP("MainWindow", "Export TVPaint JSON File"), "");
-  createMenuFileAction(MI_ExportPDF,
-                       QT_TRANSLATE_NOOP("MainWindow", "Export PDF..."), "");
   createMenuFileAction("MI_RunScript", QT_TR_NOOP("Run Script..."), "",
                        "run_script");
   createMenuFileAction("MI_OpenScriptConsole",
